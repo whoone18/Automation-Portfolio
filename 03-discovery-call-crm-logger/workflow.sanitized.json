@@ -1,0 +1,257 @@
+{
+  "name": "03 - Discovery Call CRM Logger (sanitized)",
+  "nodes": [
+    {
+      "id": "node-016",
+      "name": "Transcript Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "call-transcript-demo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "node-017",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f0",
+              "name": "deal_id",
+              "value": "={{ $json.body.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f1",
+              "name": "contact_name",
+              "value": "={{ $json.body.contact_name }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "transcript",
+              "value": "={{ $json.body.transcript }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-018",
+      "name": "Claude Extract Call Notes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 1200, system: 'You extract structured CRM notes from sales discovery call transcripts. Do not invent facts; use null when unknown. Return ONLY JSON with keys: summary, pain_points (array), budget, timeline, decision_makers (array), next_steps (array of strings), deal_stage, sentiment.', messages: [{ role: 'user', content: $json.transcript }] }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_ANTHROPIC_CREDENTIAL_ID",
+          "name": "Anthropic API (placeholder)"
+        }
+      }
+    },
+    {
+      "id": "node-019",
+      "name": "Parse Notes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.content?.[0]?.text ?? '';\nconst clean = raw.replace(/```json|```/g, '').trim();\nlet out;\ntry { out = JSON.parse(clean); }\ncatch (e) { out = { parse_error: true, raw_text: raw.slice(0, 500) }; }\nconst lead = $('Normalize Lead').first().json;\nreturn [{ json: { ...lead, ...out } }];"
+      }
+    },
+    {
+      "id": "node-020",
+      "name": "Update CRM Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://crm.example.com/api/v1/deals/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ summary: $json.summary, pain_points: $json.pain_points, budget: $json.budget, timeline: $json.timeline, stage: $json.deal_stage, sentiment: $json.sentiment }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_CRM_CREDENTIAL_ID",
+          "name": "CRM API (placeholder)"
+        }
+      }
+    },
+    {
+      "id": "node-021",
+      "name": "Create Follow-up Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://crm.example.com/api/v1/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_id: $('Parse Notes').first().json.deal_id, title: 'Follow up: ' + ($('Parse Notes').first().json.next_steps || [])[0], due_in_days: 2 }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_CRM_CREDENTIAL_ID",
+          "name": "CRM API (placeholder)"
+        }
+      }
+    },
+    {
+      "id": "node-022",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'logged' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Transcript Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Claude Extract Call Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Extract Call Notes": {
+      "main": [
+        [
+          {
+            "node": "Parse Notes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Notes": {
+      "main": [
+        [
+          {
+            "node": "Update CRM Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update CRM Deal": {
+      "main": [
+        [
+          {
+            "node": "Create Follow-up Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Follow-up Task": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "portfolio"
+    }
+  ],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

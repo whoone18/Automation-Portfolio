@@ -1,0 +1,12 @@
+{
+  "data": [
+    {
+      "id": "demo-001",
+      "name": "Sam Example",
+      "email": "sam@example.com",
+      "company": "Sample Inc",
+      "last_note": "Asked for pricing, went quiet",
+      "inactive_days": 45
+    }
+  ]
+}
